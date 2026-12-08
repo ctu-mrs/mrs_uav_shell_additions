@@ -3,8 +3,7 @@
   "version": "2.0.1",
   "build_type": "raw_copy",
   "install_mapping": {
-    "package/usr/bin": "bin",
-    "package/etc/ctu-mrs": "package/etc/ctu-mrs"
+    "package/usr/bin": "bin"
   },
   "build_depends": [],
   "exec_depends": []
