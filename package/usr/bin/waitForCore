@@ -4,6 +4,7 @@ import os
 import random
 import string
 import sys
+import time
 
 import rclpy
 from rclpy.node import Node
@@ -57,7 +58,16 @@ class MyNode(Node):
         for topic in topics:
             self.checkers.append(TopicChecker(topic, self))
 
-        self.timer = self.create_timer(1.0, self.doAction)
+        self.last_print_time = time.monotonic()
+
+        self.timer = self.create_timer(0.1, self.doAction)
+
+    # doAction() runs at 10 Hz, print only once per second
+    def printWaiting(self, text):
+
+        if time.monotonic() - self.last_print_time >= 1.0:
+            print(text)
+            self.last_print_time = time.monotonic()
 
     def doAction(self):
 
@@ -66,7 +76,7 @@ class MyNode(Node):
         for checker in self.checkers:
             if not checker.ready():
                 ready = False
-                print("waiting for {}".format(checker.getTopic()))
+                self.printWaiting("waiting for {}".format(checker.getTopic()))
                 break
 
         if ready:

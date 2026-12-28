@@ -40,7 +40,16 @@ class MyNode(Node):
 
         self.start_time = time.monotonic()
 
-        self.timer = self.create_timer(1.0, self.doAction)
+        self.last_print_time = time.monotonic()
+
+        self.timer = self.create_timer(0.1, self.doAction)
+
+    # doAction() runs at 10 Hz, print only once per second
+    def printWaiting(self, text):
+
+        if time.monotonic() - self.last_print_time >= 1.0:
+            print(text)
+            self.last_print_time = time.monotonic()
 
     def callback(self, msg):
         if msg.data:
@@ -53,14 +62,14 @@ class MyNode(Node):
 
         elif self.seen_publisher or self.count_publishers(self.topic) > 0:
             self.seen_publisher = True
-            print("waiting for {} to be true".format(self.topic))
+            self.printWaiting("waiting for {} to be true".format(self.topic))
 
         elif time.monotonic() - self.start_time > NO_PUBLISHER_TIMEOUT:
             print("nobody publishes {}, continuing".format(self.topic))
             rclpy.shutdown()
 
         else:
-            print("waiting for {}".format(self.topic))
+            self.printWaiting("waiting for {}".format(self.topic))
 
 def main(args=None):
 
