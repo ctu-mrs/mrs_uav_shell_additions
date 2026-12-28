@@ -10,11 +10,12 @@
 # Simulation only: on a real UAV, switching an RC-armed UAV to offboard would make automatic_start take off
 # without the pilot's consent. It refuses to run unless RUN_TYPE is "simulation".
 
-import time
 import os
 import random
+import signal
 import string
 import sys
+import time
 
 import rclpy
 from rclpy.node import Node
@@ -24,8 +25,12 @@ from std_srvs.srv import SetBool, Trigger
 
 SERVICE_TIMEOUT = 10.0
 
-# hw_api/status comes at 1 Hz and follows the FCU heartbeat, give it time to reflect a successful call
-SETTLE_TIME = 2.0
+# after arming, give hw_api/status time to reflect it and automatic_start time to enable the control output
+# (offboard right after arming would come too early: the call succeeds, but PX4 does not switch)
+SETTLE_TIME = 0.5
+
+# period of the retries and of the printed messages while waiting
+RETRY_TIME = 1.0
 
 # give up when the UAV disarms this many times before offboard is on
 MAX_DISARMS = 3
@@ -52,13 +57,14 @@ class MyNode(Node):
         # the service call in progress: (client, future, name, time of the call)
         self.pending = None
 
-        self.settle_until = 0.0
+        # no action until this time
+        self.wait_until = 0.0
 
         self.disarm_count = 0
 
         self.failed = False
 
-        self.timer = self.create_timer(1.0, self.doAction)
+        self.timer = self.create_timer(0.1, self.doAction)
 
     def callback(self, msg):
 
@@ -71,6 +77,7 @@ class MyNode(Node):
 
         if not client.service_is_ready():
             print("waiting for service {}".format(client.srv_name))
+            self.wait_until = time.monotonic() + RETRY_TIME
             return
 
         print(name)
@@ -90,10 +97,12 @@ class MyNode(Node):
 
         response = future.result()
 
-        if response.success:
-            self.settle_until = time.monotonic() + SETTLE_TIME
-        else:
+        if not response.success:
             print("{} failed: {}".format(name, response.message))
+
+        armed = response.success and name == "arming"
+
+        self.wait_until = time.monotonic() + (SETTLE_TIME if armed else RETRY_TIME)
 
         self.pending = None
 
@@ -111,11 +120,12 @@ class MyNode(Node):
             client.remove_pending_request(future)
             self.pending = None
 
-        if time.monotonic() < self.settle_until:
+        if time.monotonic() < self.wait_until:
             return
 
         if self.status is None:
             print("waiting for {}".format(self.status_topic))
+            self.wait_until = time.monotonic() + RETRY_TIME
             return
 
         if self.disarm_count >= MAX_DISARMS:
@@ -148,7 +158,12 @@ def main(args=None):
 
     node = MyNode()
 
-    rclpy.spin(node)
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        # no traceback, but still end by SIGINT, otherwise the shell would run the next command of the line
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGINT)
 
     sys.exit(1 if node.failed else 0)
 
